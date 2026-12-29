@@ -1,27 +1,32 @@
+import allImg from "../asset/all.png";
+import homeImg from "../asset/home.png";
+import hotelImg from "../asset/hotel.png";
+import experienceImg from "../asset/experience.png";
+import serviceImg from "../asset/service.png";
 export const navLinks = [
   {
     title: "All",
     href: "/",
-    image: "/all.png",
+    image: allImg,
   },
   {
     title: "Home",
     href: "/movies",
-    image: "/home.png",
+    image: homeImg,
   },
   {
     title: "Hotels",
     href: "/tv-shows",
-    image: "/hotel.png",
+    image: hotelImg,
   },
   {
     title: "Experience",
     href: "/about",
-    image: "/experience.png",
+    image: experienceImg,
   },
   {
     title: "Services",
     href: "/about",
-    image: "/service.png",
+    image: serviceImg,
   },
 ];
