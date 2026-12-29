@@ -128,9 +128,9 @@ const getLocationName = (locationLabel?: string) => {
 const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
   const [isSaved, setIsSaved] = useState(Boolean(item.isFavorite));
   const [showStickyNav, setShowStickyNav] = useState(false);
-  const [showOriginal, setShowOriginal] = useState(false);
+  // const [showOriginal, setShowOriginal] = useState(false);
   const [showMoreDescription, setShowMoreDescription] = useState(false);
-  const [showSummaryNote, setShowSummaryNote] = useState(false);
+  // const [showSummaryNote, setShowSummaryNote] = useState(false);
   const [showAllAmenitiesModal, setShowAllAmenitiesModal] = useState(false);
 
   // Calendar state
@@ -275,7 +275,7 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
 
   return (
     <>
-      {/* {showStickyNav && (
+      {showStickyNav && (
         <div className="sticky top-0 z-30 border-b border-gray-200 bg-white/95 backdrop-blur">
           <div className="mx-auto flex h-14 max-w-[1120px] items-center justify-between px-4 sm:px-6 lg:px-10">
             <nav className="flex items-center gap-6 text-sm font-medium text-gray-800">
@@ -302,7 +302,7 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
             </button>
           </div>
         </div>
-      )} */}
+      )}
 
       <main className="mx-auto w-full max-w-[1120px] px-4 py-6 sm:px-6 lg:px-10">
         <button

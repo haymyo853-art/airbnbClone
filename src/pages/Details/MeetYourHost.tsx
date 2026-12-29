@@ -2,11 +2,11 @@ import React from "react";
 import { 
   Briefcase, 
   Globe, 
-  MessageSquare, 
+ 
   Award, 
   Star, 
   ShieldCheck, 
-  ShieldAlert 
+  
 } from "lucide-react";
 
 interface CoHost {

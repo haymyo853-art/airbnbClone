@@ -3,7 +3,7 @@ import {
   CheckCircle2,
   KeyRound,
   MessageSquare,
-  Map,
+
   Tag,
 } from "lucide-react";
 
