@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { navLinks } from "../types/navLink";
 import { Link } from "@tanstack/react-router";
 import { Globe, HelpCircle, Menu, Search, X } from "lucide-react";
+import gsap from "gsap";
+import { useGSAP } from "@gsap/react";
+
+gsap.registerPlugin(useGSAP);
 
 type SearchField = "where" | "when" | "who" | null;
 
@@ -77,8 +81,36 @@ const Home = () => {
   const [activeField, setActiveField] = useState<SearchField>(null);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isLoading] = useState(false);
   const [contact, setContact] = useState("");
   const menuWrapperRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+
+  useGSAP(
+    () => {
+      if (isLoading) return;
+
+      gsap.fromTo(
+        "[data-nav-img]",
+        {
+          opacity: 0,
+          scale: 0.65,
+        },
+        {
+          opacity: 1,
+          scale: 1,
+          duration: 0.65,
+          ease: "back.out(2.5)",
+          stagger: {
+            each: 0.1,
+            from: "start",
+          },
+          clearProps: "transform",
+        }
+      );
+    },
+    { scope: headerRef, dependencies: [isLoading] }
+  );
 
   useEffect(() => {
     if (!isAuthOpen) return;
@@ -128,7 +160,10 @@ const Home = () => {
 
   return (
     <>
-      <header className="w-full bg-white border-b border-gray-200 sticky top-0 z-40">
+      <header
+        ref={headerRef}
+        className="w-full bg-white border-b border-gray-200 sticky top-0 z-40"
+      >
         <div className="w-full px-4 sm:px-6 md:px-8 lg:px-10 xl:px-14 2xl:px-16 pt-1.5 pb-4 sm:pt-2 sm:pb-5">
           {/* Row 1: Left (Logo) - Center (Tabs) - Right (Actions) */}
           <nav className="w-full flex items-center justify-between gap-4 h-14 md:h-[72px] lg:h-[82px]">
@@ -160,9 +195,12 @@ const Home = () => {
                     <img
                       src={item.image}
                       alt={item.title}
-                      className="w-10 h-10 lg:w-[30px] lg:h-[30px] xl:w-8 xl:h-8 2xl:w-9 2xl:h-9 object-contain shrink-0 transition-transform duration-200 group-hover:scale-110"
+                      data-nav-img
+                      className="desktop-nav-img w-10 h-10 lg:w-[30px] lg:h-[30px] xl:w-8 xl:h-8 2xl:w-9 2xl:h-9 object-contain shrink-0 transition-transform duration-200 group-hover:scale-110"
                     />
-                    <span className="text-[14px] font-medium leading-[18px] text-[rgb(108,108,108)]">{item.title}</span>
+                    <span className="text-[14px] font-medium leading-[18px] text-[rgb(108,108,108)]">
+                      {item.title}
+                    </span>
                   </Link>
                 );
               })}
@@ -320,7 +358,8 @@ const Home = () => {
                   <img
                     src={item.image}
                     alt={item.title}
-                    className="w-6 h-6 object-contain transition-transform duration-200 group-hover:scale-110"
+                    data-nav-img
+                    className="mobile-nav-img w-6 h-6 object-contain transition-transform duration-200 group-hover:scale-110"
                   />
                   <span>{item.title}</span>
                 </Link>
