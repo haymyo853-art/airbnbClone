@@ -196,7 +196,7 @@ const Home = () => {
                       src={item.image}
                       alt={item.title}
                       data-nav-img
-                      className="desktop-nav-img w-14 h-14 lg:w-[30px] lg:h-[30px] xl:w-8 xl:h-8 2xl:w-9 2xl:h-9 object-contain shrink-0 transition-transform duration-200 group-hover:scale-110"
+                      className="desktop-nav-img w-15 h-15 lg:w-[30px] lg:h-[30px] xl:w-8 xl:h-8 2xl:w-9 2xl:h-9 object-contain shrink-0 transition-transform duration-200 group-hover:scale-110"
                     />
                     <span className="text-[14px] font-medium leading-[18px] text-[rgb(108,108,108)]">
                       {item.title}
