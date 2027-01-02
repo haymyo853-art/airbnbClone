@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Languages,
@@ -27,17 +28,17 @@ import {
   Keyboard,
   X,
 } from "lucide-react";
-import type { ListingItem } from "../../types/ListingType";
+import type { HotelApiItem } from "../../services/hotel/schema";
+import { hotelDetailQueryOptions } from "../../services/hoteldetails/queries";
+import { useToggleHotelFavoriteMutation } from "../../services/hoteldetails/mutation";
 import GuestFavoriteReviews from "./GuestFavoriteReviews";
 import GuestsMentionReviews from "./GuestsMentionReviews";
 import MeetYourHost from "./MeetYourHost";
 import { ListingLocationMap } from "./ListingLocationMap";
 import ThingsToKnow from "./ThingsToKnow";
 
-
-
 interface ListingDetailProps {
-  item: ListingItem;
+  item: HotelApiItem;
   onBack: () => void;
 }
 
@@ -112,38 +113,43 @@ const SHORT_MONTHS = [
   "Dec",
 ];
 
+
+
 const toDateKey = (year: number, month: number, day: number) =>
   `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 
 const formatDisplayDate = (date: Date) =>
   `${SHORT_MONTHS[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`;
 
-const getLocationName = (locationLabel?: string) => {
-  if (!locationLabel) return "this area";
-  const afterIn = locationLabel.split(" in ")[1];
-  if (afterIn) return afterIn.split(",")[0].trim();
-  return locationLabel;
-};
-
 const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
-  const [isSaved, setIsSaved] = useState(Boolean(item.isFavorite));
+  const { data: detailData } = useQuery(hotelDetailQueryOptions(item.id));
+  const toggleFavoriteMutation = useToggleHotelFavoriteMutation();
+
+  const hotel = detailData ?? item;
+
+  const [isSaved, setIsSaved] = useState(Boolean(hotel.isFavorite));
   const [showStickyNav, setShowStickyNav] = useState(false);
-  // const [showOriginal, setShowOriginal] = useState(false);
   const [showMoreDescription, setShowMoreDescription] = useState(false);
-  // const [showSummaryNote, setShowSummaryNote] = useState(false);
   const [showAllAmenitiesModal, setShowAllAmenitiesModal] = useState(false);
 
   // Calendar state
   const [baseMonthOffset, setBaseMonthOffset] = useState(0); // 0 => Jan 2027
   const [checkIn, setCheckIn] = useState<Date | null>(new Date(2027, 0, 8));
-  const [checkOut, setCheckOut] = useState<Date | null>(
-    new Date(2027, 0, 8 + (item.nights > 0 ? item.nights : 2))
-  );
+  const [checkOut, setCheckOut] = useState<Date | null>(new Date(2027, 0, 10));
 
+  useEffect(() => {
+    setIsSaved(Boolean(hotel.isFavorite));
+  }, [hotel.id, hotel.isFavorite]);
+
+  const primaryImage = hotel.thumbnail || hotel.images?.[0] || "/Frame.svg";
   const gallery =
-    item.images && item.images.length > 0
-      ? item.images
-      : [item.image, item.image, item.image, item.image, item.image];
+    hotel.images && hotel.images.length > 0
+      ? [
+          primaryImage,
+          ...hotel.images.filter((img) => img !== primaryImage),
+          primaryImage,
+        ].slice(0, 5)
+      : [primaryImage, primaryImage, primaryImage, primaryImage, primaryImage];
 
   useEffect(() => {
     const onScroll = () => {
@@ -153,19 +159,24 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  const selectedNights =
-    checkIn && checkOut
-      ? Math.max(
-          1,
-          Math.round(
-            (checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24)
-          )
-        )
-      : item.nights;
+  const basePrice = Number(
+    hotel.price ?? hotel.roomTypes?.[0]?.roomPrice ?? 0
+  );
+  const nights = 2;
+  const totalPrice = basePrice * nights;
 
-  const locationName = getLocationName(item.locationLabel);
-  const discountedTotal = item.pricePerStay;
-  const originalTotal = Math.round(item.pricePerStay * 1.45);
+  const handleToggleSave = async () => {
+    const nextFav = !isSaved;
+    setIsSaved(nextFav);
+    try {
+      await toggleFavoriteMutation.mutateAsync({
+        id: hotel.id,
+        isFavorite: nextFav,
+      });
+    } catch {
+      setIsSaved(!nextFav);
+    }
+  };
 
   const handleSelectDate = (date: Date) => {
     if (!checkIn || (checkIn && checkOut)) {
@@ -209,8 +220,6 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
       "2027-02-26",
     ]);
 
-    
-
     return (
       <div className="w-full">
         <div className="mb-4 text-center text-sm font-semibold text-gray-900">
@@ -245,6 +254,8 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
               currentDate > checkIn &&
               currentDate < checkOut;
 
+              
+
             return (
               <button
                 key={key}
@@ -272,6 +283,7 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
 
   const firstMonthDate = new Date(2027, baseMonthOffset, 1);
   const secondMonthDate = new Date(2027, baseMonthOffset + 1, 1);
+  const firstRoom = hotel.roomTypes?.[0];
 
   return (
     <>
@@ -316,10 +328,10 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
 
         {/* Title & Actions */}
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <h1 className="max-w-4xl text-[26px] font-medium leading-[30px] text-[rgb(34,34,34)]">
-  <Languages className="-mt-1 mr-2 inline-block h-5 w-5 text-[rgb(34,34,34)]" />
-  {item.title}
-</h1>
+          <h1 className="max-w-4xl text-[26px] font-medium leading-[30px] text-[rgb(34,34,34)]">
+            <Languages className="-mt-1 mr-2 inline-block h-5 w-5 text-[rgb(34,34,34)]" />
+            {hotel.title}
+          </h1>
 
           <div className="flex shrink-0 items-center gap-4 text-sm font-medium text-gray-800">
             <button
@@ -333,7 +345,8 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
 
             <button
               type="button"
-              onClick={() => setIsSaved((prev) => !prev)}
+              disabled={toggleFavoriteMutation.isPending}
+              onClick={() => void handleToggleSave()}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 underline underline-offset-2 transition-colors hover:bg-gray-100"
             >
               <Heart
@@ -354,7 +367,7 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
           <div className="aspect-[4/3] w-full overflow-hidden bg-gray-100 md:aspect-auto md:h-[420px] lg:h-[460px]">
             <img
               src={gallery[0]}
-              alt={item.title}
+              alt={hotel.title}
               className="h-full w-full object-cover"
             />
           </div>
@@ -367,7 +380,7 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
               >
                 <img
                   src={gallery[idx] ?? gallery[0]}
-                  alt={`${item.title} ${idx + 1}`}
+                  alt={`${hotel.title} ${idx + 1}`}
                   className="h-full w-full object-cover"
                 />
               </div>
@@ -390,11 +403,13 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
           <div className="min-w-0 space-y-6">
             <div>
               <h2 className="text-xl font-medium leading-[26px] text-[rgb(34,34,34)] sm:text-[22px]">
-                {item.locationLabel ?? "Entire home"}
+                {hotel.location}
+                {hotel.address ? ` · ${hotel.address}` : ""}
               </h2>
-              <p className="mt-0.5 text-sm font-[400]  text-[rgb(34,34,34)] sm:text-[16px] leading-5">
-                {item.specsLabel ??
-                  `$${item.pricePerStay.toLocaleString()} for ${item.nights} nights · ★ ${item.rating}`}
+              <p className="mt-0.5 text-sm font-[400] leading-5 text-[rgb(34,34,34)] sm:text-[16px]">
+              {firstRoom
+  ? `${firstRoom.roomName} · ${firstRoom.guestLimit} guests · ${firstRoom.bed} beds · ★ ${hotel.rating}`
+  : `$${totalPrice.toLocaleString()} for ${nights} nights · ★ ${hotel.rating}`}
               </p>
             </div>
 
@@ -429,7 +444,7 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
               <div className="flex shrink-0 items-center gap-6 text-center">
                 <div>
                   <div className="text-[22px] font-medium leading-[26px] text-[rgb(34,34,34)]">
-                    {item.rating}
+                    {hotel.rating}
                   </div>
                   <div className="flex justify-center text-gray-900">
                     {[0, 1, 2, 3, 4].map((star) => (
@@ -438,8 +453,12 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
                   </div>
                 </div>
                 <div className="border-l border-gray-200 pl-6">
-                  <div className="text-[22px] font-medium leading-[26px] text-[rgb(34,34,34)]">78</div>
-                  <div className="text-xs text-[rgb(34,34,34)] font-medium">Reviews</div>
+                  <div className="text-[22px] font-medium leading-[26px] text-[rgb(34,34,34)]">
+                    78
+                  </div>
+                  <div className="text-xs font-medium text-[rgb(34,34,34)]">
+                    Reviews
+                  </div>
                 </div>
               </div>
             </div>
@@ -449,7 +468,7 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
               <div className="flex items-start gap-4">
                 <Trophy className="mt-0.5 h-6 w-6 shrink-0 text-amber-500" />
                 <div>
-                  <h3 className="text-[14px] font-medium leading-5  text-[rgb(34,34,34)]">
+                  <h3 className="text-[14px] font-medium leading-5 text-[rgb(34,34,34)]">
                     Top 10% of homes
                   </h3>
                   <p className="text-sm text-gray-600">
@@ -462,12 +481,11 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
               <div className="flex items-start gap-4">
                 <MapPin className="mt-0.5 h-6 w-6 shrink-0 text-emerald-600" />
                 <div>
-                  <h3 className="text-[14px] font-medium leading-5  text-[rgb(34,34,34)]">
-                    Near Wat Si Don Chai
+                  <h3 className="text-[14px] font-medium leading-5 text-[rgb(34,34,34)]">
+                    Located in {hotel.location}
                   </h3>
                   <p className="text-[14px] font-[400] leading-5 text-[rgb(108,108,108)]">
-                    Wat Si Don Chai is a short walk away, and the Night Bazaar
-                    is about a 5-min walk.
+                    {hotel.address || `${hotel.location} city center`}
                   </p>
                 </div>
               </div>
@@ -475,7 +493,7 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
               <div className="flex items-start gap-4">
                 <Waves className="mt-0.5 h-6 w-6 shrink-0 text-amber-700" />
                 <div>
-                  <h3 className="text-[14px] font-medium leading-5  text-[rgb(34,34,34)]">
+                  <h3 className="text-[14px] font-medium leading-5 text-[rgb(34,34,34)]">
                     Private hot tub and rooftop living
                   </h3>
                   <p className="text-[14px] font-[400] leading-5 text-[rgb(108,108,108)]">
@@ -488,7 +506,7 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
               <div className="flex items-start gap-4">
                 <MessageSquare className="mt-0.5 h-6 w-6 shrink-0 text-amber-500" />
                 <div>
-                  <h3 className="text-[14px] font-medium leading-5  text-[rgb(34,34,34)]">
+                  <h3 className="text-[14px] font-medium leading-5 text-[rgb(34,34,34)]">
                     Responsive, welcoming hosts
                   </h3>
                   <p className="text-[14px] font-[400] leading-5 text-[rgb(108,108,108)]">
@@ -514,7 +532,7 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
                     )}
                   </div>
                   <div>
-                    <div className="text-[14px] font-medium leading-5  text-[rgb(34,34,34)]">
+                    <div className="text-[14px] font-medium leading-5 text-[rgb(34,34,34)]">
                       Hosted by {HOST.name}
                     </div>
                     <div className="text-[14px] font-[400] leading-5 text-[rgb(108,108,108)]">
@@ -526,7 +544,6 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
 
                 <button
                   type="button"
-                  
                   className="inline-flex cursor-pointer items-center gap-4 text-[12px] font-[400] leading-[16px] text-[rgb(108,108,108)] hover:text-gray-900"
                 >
                   <Info className="h-5 w-5 shrink-0" />
@@ -534,40 +551,15 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
                     Learn more about summaries
                   </span>
                 </button>
-
-                {/* {showSummaryNote && (
-                  <p className="rounded-xl bg-gray-50 px-4 py-3 text-xs text-gray-600">
-                    Highlight summaries combine recent guest review themes and
-                    key property details for quick reading.
-                  </p>
-                )} */}
               </div>
             </div>
 
-            {/* Translation banner */}
-            {/* <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-gray-100/90 px-4 py-3.5 text-sm text-gray-800">
-              <span>Some info has been automatically translated.</span>
-              <button
-                type="button"
-                onClick={() => setShowOriginal((prev) => !prev)}
-                className="cursor-pointer font-semibold underline underline-offset-2 hover:text-black"
-              >
-                {showOriginal ? "Show translated" : "Show original"}
-              </button>
-            </div> */}
-
             {/* Description & Show more */}
             <div className="space-y-4 border-b border-gray-200 pb-8 text-[16px] font-[400] leading-[22px] text-[rgb(34,34,34)] sm:text-[16px]">
-              <div>About the house </div>
+              <div>About the house</div>
               <p>
-                Stay in this home in the city center and let your family enjoy
-                all the conveniences close at hand.
-              </p>
-
-              <p>
-                This property offers spacious bedrooms with private baths,
-                comfortable living areas, and easy access to nearby beaches,
-                dining, and entertainment for families or groups.
+                {hotel.description ||
+                  `Stay in ${hotel.title} in ${hotel.location} and enjoy convenient access to nearby attractions.`}
               </p>
 
               {showMoreDescription && (
@@ -621,7 +613,7 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
               <button
                 type="button"
                 onClick={() => setShowAllAmenitiesModal(true)}
-                className="cursor-pointer rounded-lg  bg-gray-100 px-6 py-3 text-16px font-medium leading-5 text-[rgb(34,34,34)] transition-colors hover:bg-gray-50"
+                className="cursor-pointer rounded-lg bg-gray-100 px-6 py-3 text-[16px] font-medium leading-5 text-[rgb(34,34,34)] transition-colors hover:bg-gray-50"
               >
                 Show all 49 amenities
               </button>
@@ -631,8 +623,7 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
             <section className="space-y-5 pb-10">
               <div>
                 <h2 className="text-xl font-medium leading-[26px] text-[rgb(34,34,34)] sm:text-[22px]">
-                  {selectedNights} {selectedNights === 1 ? "night" : "nights"}{" "}
-                  in {locationName}
+                  {hotel.location}
                 </h2>
                 <p className="mt-1 text-[14px] font-[400] leading-5 text-[rgb(108,108,108)]">
                   {checkIn && checkOut
@@ -687,7 +678,7 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
                     setCheckIn(null);
                     setCheckOut(null);
                   }}
-                  className="cursor-pointer text-[12px] font-medium leading-[16px] text-[rgb(34,34,34)]  hover:bg-gray-50 py-2 px-3 rounded-[5px]"
+                  className="cursor-pointer rounded-[5px] px-3 py-2 text-[12px] font-medium leading-[16px] text-[rgb(34,34,34)] hover:bg-gray-50"
                 >
                   Clear dates
                 </button>
@@ -700,22 +691,18 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
             <div className="space-y-4 rounded-2xl">
               <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white px-5 py-3.5 shadow-sm">
                 <Tag className="h-5 w-5 shrink-0 fill-green-600 text-green-600" />
-                <span className="text-[14px] font-medium leading-[18px] text-[rgba(0, 0, 0, 0)]">
+                <span className="text-[14px] font-medium leading-[18px] text-gray-800">
                   Your price is below the 60-day average
                 </span>
               </div>
 
               <div className="space-y-4 rounded-2xl border border-gray-200 bg-white p-6 shadow-lg">
                 <div className="flex items-baseline gap-2">
-                  <span className="text-[22px] font-medium text-[rgb(34,34,34)] line-through">
-                    ${originalTotal.toLocaleString()}
-                  </span>
                   <span className="text-[22px] font-medium text-[rgb(34,34,34)] underline">
-                    ${discountedTotal.toLocaleString()}
+                    ${totalPrice.toLocaleString()}
                   </span>
                   <span className="text-[16px] font-[400] leading-5 text-[rgb(34,34,34)]">
-                    for {selectedNights}{" "}
-                    {selectedNights === 1 ? "night" : "nights"}
+                   for {nights} nights
                   </span>
                 </div>
 
@@ -738,7 +725,9 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
                   </div>
                   <div className="col-span-2 border-t border-gray-400 p-2.5">
                     <div className="font-bold text-gray-900">GUESTS</div>
-                    <div className="mt-0.5 text-sm text-gray-800">1 guest</div>
+                    <div className="mt-0.5 text-sm text-gray-800">
+                      {firstRoom ? `${firstRoom.guestLimit} guests` : "1 guest"}
+                    </div>
                   </div>
                 </div>
 
@@ -758,7 +747,7 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
             <div className="pt-2 text-center">
               <button
                 type="button"
-                onClick={() => console.log("Report listing", item.id)}
+                onClick={() => console.log("Report listing", hotel.id)}
                 className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-gray-600 underline underline-offset-4 hover:text-gray-900"
               >
                 <Flag className="h-3.5 w-3.5" />
@@ -769,9 +758,9 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
         </div>
 
         {/* Reviews & Host Sections */}
-        <GuestFavoriteReviews rating={item.rating} reviewCount={78} />
+        <GuestFavoriteReviews rating={hotel.rating} reviewCount={78} />
         <GuestsMentionReviews />
-         <ListingLocationMap selectedItem={item} />
+        <ListingLocationMap selectedItem={hotel as never} />
         <MeetYourHost
           hostName={HOST.name}
           avatarUrl={HOST.avatarUrl}
@@ -780,8 +769,7 @@ const ListingDetail = ({ item, onBack }: ListingDetailProps) => {
           rating={HOST.rating}
           yearsHosting={HOST.yearsHosting}
         />
-        <ThingsToKnow/>
-       
+        <ThingsToKnow />
       </main>
 
       {/* Amenities Modal */}

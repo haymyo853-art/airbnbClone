@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
   ChevronLeft,
@@ -6,51 +7,118 @@ import {
   Heart,
   Star,
 } from "lucide-react";
-import type { ListingItem } from "../types/ListingType";
+import { useAuth } from "../context/AuthContext";
+import { hotelsQueryOptions } from "../services/hotel/queries";
+import type { HotelApiItem } from "../services/hotel/schema";
 
 interface ListingCarouselProps {
-  heading: string;
+  heading?: string;
   subtitle?: string;
-  items: ListingItem[];
-  isLoading?:boolean;
-  skeletonCount?:number;
+  skeletonCount?: number;
   onSeeAll?: () => void;
-  onSelectItem?:(item:ListingItem)=>void;
+  onSelectItem?: (hotel: HotelApiItem) => void;
+  onToggleFavoriteApi?: (id: string, nextFav: boolean) => Promise<void> | void;
 }
 
 const getImageUrl = (path: string) =>
   /^https?:\/\//i.test(path)
     ? path
     : `${import.meta.env.BASE_URL}${path.replace(/^\//, "")}`;
-const ListingCardSkeleton=()=>(
-    <div className="snap-start min-w-0 animate-pulse">
-      <div className="relative aspect-[4/3.6] w-full overflow-hidden rounded-2xl bg-gray-200">
-      <div className="mt-2.5 space-y-2">
-        <div className="w-4/5 h-4 rounded-md bg-gray-200"></div>
-        <div className="h-3.5 w-3/5 rounded-md bg-gray-200"></div>
 
-      </div>
-      </div>
-
+const ListingCardSkeleton = () => (
+  <div className="min-w-0 snap-start animate-pulse">
+    <div className="relative aspect-[4/3.6] w-full overflow-hidden rounded-2xl bg-gray-200" />
+    <div className="mt-2.5 space-y-2">
+      <div className="h-4 w-4/5 rounded-md bg-gray-200" />
+      <div className="h-3.5 w-3/5 rounded-md bg-gray-200" />
     </div>
-  )
+  </div>
+);
+
+const readFavoritesFromStorage = (key: string): Record<string, boolean> => {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, boolean>)
+      : {};
+  } catch {
+    return {};
+  }
+};
+
+const writeFavoritesToStorage = (
+  key: string,
+  map: Record<string, boolean>
+) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+};
 
 const ListingCarousel = ({
-  heading,
+  heading = "Hotel Lists",
   subtitle,
-  items,
-  isLoading=false,
-  skeletonCount=6,
+  skeletonCount = 6,
   onSeeAll,
   onSelectItem,
+  onToggleFavoriteApi,
 }: ListingCarouselProps) => {
+  const { user, isAuthenticated, openAuthModal } = useAuth();
+  const storageKey = `favorites_${user?.id ?? user?.email ?? "guest"}`;
+
+  const {
+    data: hotels = [],
+    isLoading,
+    isError,
+  } = useQuery(hotelsQueryOptions);
+
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [favorites, setFavorites] = useState<Record<string, boolean>>({});
+  const [favorites, setFavorites] = useState<Record<string, boolean>>(() =>
+    readFavoritesFromStorage(storageKey)
+  );
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
 
-  const toggleFavorite = (id: string) => {
-    setFavorites((prev) => ({ ...prev, [id]: !prev[id] }));
+  useEffect(() => {
+    setFavorites(readFavoritesFromStorage(storageKey));
+  }, [storageKey]);
+
+  const applyFavorite = async (id: string) => {
+    const currentHotel = hotels.find((h) => h.id === id);
+    const currentFav = Boolean(favorites[id] ?? currentHotel?.isFavorite);
+    const nextFav = !currentFav;
+
+    const nextMap = { ...favorites, [id]: nextFav };
+    setFavorites(nextMap);
+    writeFavoritesToStorage(storageKey, nextMap);
+
+    if (onToggleFavoriteApi) {
+      try {
+        await onToggleFavoriteApi(id, nextFav);
+      } catch {
+        const reverted = { ...nextMap, [id]: currentFav };
+        setFavorites(reverted);
+        writeFavoritesToStorage(storageKey, reverted);
+      }
+    }
+  };
+
+  const handleHeartClick = (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    if (!isAuthenticated) {
+      openAuthModal({
+        mode: "login",
+        onSuccess: () => {
+          void applyFavorite(id);
+        },
+      });
+      return;
+    }
+    void applyFavorite(id);
   };
 
   const updateScrollButtons = () => {
@@ -81,7 +149,7 @@ const ListingCarousel = ({
       window.removeEventListener("resize", updateScrollButtons);
       observer.disconnect();
     };
-  }, [items.length]);
+  }, [hotels.length]);
 
   const scrollByCards = (direction: "left" | "right") => {
     if (!scrollRef.current) return;
@@ -92,157 +160,173 @@ const ListingCarousel = ({
     });
   };
 
-  const previewThumbs = items.slice(0, 3);
-  
+  const previewThumbs = hotels.slice(0, 3);
 
   return (
-    <section className="w-full px-4 sm:px-6 md:px-8 lg:px-10 xl:px-14 py-6">
-      {/* Header */}
-      <div className="flex items-end justify-between gap-4 mb-4">
+    <section className="w-full px-4 py-6 sm:px-6 md:px-8 lg:px-10 xl:px-14">
+      <div className="mb-4 flex items-end justify-between gap-4">
         <div>
           <a
             href="#"
-            className="group inline-flex items-center gap-2 text-lg sm:text-[20px] leading-[24px] lg:text-[22px] font-semibold text-[rgb(34,34,34)]"
+            className="group inline-flex items-center gap-2 text-lg font-semibold leading-[24px] text-[rgb(34,34,34)] sm:text-[20px] lg:text-[22px]"
           >
             <span>{heading}</span>
-            <ArrowRight className="w-5 h-5 transition-transform group-hover:translate-x-0.5" />
+            <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-0.5" />
           </a>
           {subtitle && (
-            <p className="text-xs sm:text-sm text-gray-500 mt-0.5">{subtitle}</p>
+            <p className="mt-0.5 text-xs text-gray-500 sm:text-sm">
+              {subtitle}
+            </p>
           )}
         </div>
 
-        {/* Prev / Next */}
-        <div className="hidden sm:flex items-center gap-2 shrink-0">
+        <div className="hidden shrink-0 items-center gap-2 sm:flex">
           <button
             type="button"
             aria-label={`Previous ${heading}`}
             disabled={!canScrollLeft}
             onClick={() => scrollByCards("left")}
-            className={`w-8 h-8 rounded-full border flex items-center justify-center transition-colors ${
+            className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
               canScrollLeft
-                ? "border-gray-200 bg-gray-100 text-gray-800 hover:border-gray-400 hover:bg-gray-200 cursor-pointer"
-                : "border-gray-100 bg-gray-100/70 text-gray-300 cursor-not-allowed"
+                ? "cursor-pointer border-gray-200 bg-gray-100 text-gray-800 hover:border-gray-400 hover:bg-gray-200"
+                : "cursor-not-allowed border-gray-100 bg-gray-100/70 text-gray-300"
             }`}
           >
-            <ChevronLeft className="w-4 h-4" />
+            <ChevronLeft className="h-4 w-4" />
           </button>
           <button
             type="button"
             aria-label={`Next ${heading}`}
             disabled={!canScrollRight}
             onClick={() => scrollByCards("right")}
-            className={`w-8 h-8 rounded-full border flex items-center justify-center transition-colors ${
+            className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
               canScrollRight
-                ? "border-gray-200 bg-gray-100 text-gray-800 hover:border-gray-400 hover:bg-gray-200 cursor-pointer"
-                : "border-gray-100 bg-gray-100/70 text-gray-300 cursor-not-allowed"
+                ? "cursor-pointer border-gray-200 bg-gray-100 text-gray-800 hover:border-gray-400 hover:bg-gray-200"
+                : "cursor-not-allowed border-gray-100 bg-gray-100/70 text-gray-300"
             }`}
           >
-            <ChevronRight className="w-4 h-4" />
+            <ChevronRight className="h-4 w-4" />
           </button>
         </div>
       </div>
 
-      {/* Cards */}
       <div
         ref={scrollRef}
-        className="paris-cols grid grid-flow-col gap-3.5 sm:gap-4 lg:gap-5 overflow-x-auto pb-2 scroll-smooth snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {isLoading ?
-         ( Array.from({length:skeletonCount}).map((_,idx)=>(
-          <ListingCardSkeleton key={idx}/>
-         )) ):
-         (
-          <>
-        {items.map((item) => {
-          const isFav = Boolean(favorites[item.id] ?? item.isFavorite);
-
-          return (
-            <article key={item.id} onClick={()=> onSelectItem?.(item)} className="group snap-start min-w-0">
-              <div className="relative aspect-[4/3.6] w-full overflow-hidden rounded-2xl bg-gray-100">
-                <img
-                  src={getImageUrl(item.image)}
-                  alt={item.title}
-                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                />
-
-                {item.isGuestFavorite && (
-                  <span className="absolute top-3 left-3 rounded-full bg-white/95 px-3 py-1 text-xs font-semibold text-gray-900 shadow-sm">
-                    Guest favorite
-                  </span>
-                )}
-
-                <button
-                  type="button"
-                  aria-label={`Save ${item.title}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleFavorite(item.id)}}
-                  className="absolute top-3 right-3 text-white drop-shadow cursor-pointer transition-transform active:scale-90"
-                >
-                  <Heart
-                    className={`w-6 h-6 ${
-                      isFav
-                        ? "fill-[#FF385C] text-[#FF385C]"
-                        : "fill-black/45 text-white"
-                    }`}
-                    strokeWidth={2}
-                  />
-                </button>
-              </div>
-
-              <div className="mt-2.5 space-y-0.5 text-xs sm:text-[13px] lg:text-sm">
-                <h3 className="font-semibold text-gray-900 line-clamp-2 leading-snug">
-                  {item.title}
-                </h3>
-                <div className="flex items-center text-[12px] font-[400] leading-[16px] gap-1.5 text-[rgb(108,108,108)]">
-                  <span>
-                    ${item.pricePerStay.toLocaleString()} for {item.nights}{" "}
-                    nights
-                  </span>
-                  <span>·</span>
-                  <span className="inline-flex items-center gap-0.5 text-gray-700">
-                    <Star className="w-3.5 h-3.5 fill-current" />
-                    {item.rating}
-                  </span>
-                </div>
-              </div>
-            </article>
-          );
-        })}
-
-        {/* See all */}
-        <button
-          type="button"
-          onClick={onSeeAll}
-          className="group snap-start min-w-0 flex flex-col items-center justify-center rounded-2xl border border-gray-200 bg-gray-50/70 hover:bg-gray-100/80 transition-colors cursor-pointer aspect-[4/3.6]"
-        >
-          <div className="relative h-20 w-28 flex items-center justify-center mb-3">
-            {previewThumbs[0] && (
-              <img
-                src={getImageUrl(previewThumbs[0].image)}
-                alt=""
-                className="w-14 h-14 rounded-xl object-cover border-2 border-white shadow -rotate-12 -translate-x-5 translate-y-1"
-              />
-            )}
-            {previewThumbs[2] && (
-              <img
-                src={getImageUrl(previewThumbs[2].image)}
-                alt=""
-                className="w-14 h-14 rounded-xl object-cover border-2 border-white shadow rotate-12 translate-x-5 translate-y-1"
-              />
-            )}
-            {previewThumbs[1] && (
-              <img
-                src={getImageUrl(previewThumbs[1].image)}
-                alt=""
-                className="absolute w-16 h-16 rounded-xl object-cover border-2 border-white shadow-md z-10"
-              />
-            )}
+        className="paris-cols grid grid-flow-col gap-3.5 overflow-x-auto scroll-smooth pb-2 snap-x snap-mandatory [scrollbar-width:none] sm:gap-4 lg:gap-5 [&::-webkit-scrollbar]:hidden"
+      >
+        {isLoading ? (
+          Array.from({ length: skeletonCount }).map((_, idx) => (
+            <ListingCardSkeleton key={idx} />
+          ))
+        ) : isError ? (
+          <div className="col-span-full py-6 text-sm text-[#E61E4D]">
+            Hotels load လုပ်မရပါ။ `/hotels` API ကို စစ်ဆေးပါ။
           </div>
-          <span className="text-sm font-semibold text-gray-900">See all</span>
-        </button>
-        </>
-      )}
+        ) : (
+          <>
+            {hotels.map((hotel) => {
+              const isFav = Boolean(favorites[hotel.id] ?? hotel.isFavorite);
+              const imageSrc = hotel.thumbnail || hotel.images?.[0] || "/Frame.svg";
+
+              return (
+                <article
+                  key={hotel.id}
+                  onClick={() => onSelectItem?.(hotel)}
+                  className="group min-w-0 cursor-pointer snap-start"
+                >
+                  <div className="relative aspect-[4/3.6] w-full overflow-hidden rounded-2xl bg-gray-100">
+                    <img
+                      src={getImageUrl(imageSrc)}
+                      alt={hotel.title}
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+
+                    {hotel.isGuestFavorite && (
+                      <span className="absolute left-3 top-3 rounded-full bg-white/95 px-3 py-1 text-xs font-semibold text-gray-900 shadow-sm">
+                        Guest favorite
+                      </span>
+                    )}
+
+                    <button
+                      type="button"
+                      aria-label={`Save ${hotel.title}`}
+                      onClick={(e) => handleHeartClick(e, hotel.id)}
+                      className="absolute right-3 top-3 cursor-pointer text-white drop-shadow transition-transform active:scale-90"
+                    >
+                      <Heart
+                        className={`h-6 w-6 ${
+                          isFav
+                            ? "fill-[#FF385C] text-[#FF385C]"
+                            : "fill-black/45 text-white"
+                        }`}
+                        strokeWidth={2}
+                      />
+                    </button>
+                  </div>
+
+                  <div className="mt-2.5 space-y-0.5 text-xs sm:text-[13px] lg:text-sm">
+                    <h3 className="line-clamp-2 font-semibold leading-snug text-gray-900">
+                      {hotel.title}
+                    </h3>
+                    <div className="flex items-center gap-1.5 text-[12px] font-[400] leading-[16px] text-[rgb(108,108,108)]">
+                      <span>${hotel.price.toLocaleString()} for 1 night</span>
+                      <span>·</span>
+                      <span className="inline-flex items-center gap-0.5 text-gray-700">
+                        <Star className="h-3.5 w-3.5 fill-current" />
+                        {hotel.rating}
+                      </span>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={onSeeAll}
+              className="group flex aspect-[4/3.6] min-w-0 cursor-pointer snap-start flex-col items-center justify-center rounded-2xl border border-gray-200 bg-gray-50/70 transition-colors hover:bg-gray-100/80"
+            >
+              <div className="relative mb-3 flex h-20 w-28 items-center justify-center">
+                {previewThumbs[0] && (
+                  <img
+                    src={getImageUrl(
+                      previewThumbs[0].thumbnail ||
+                        previewThumbs[0].images?.[0] ||
+                        "/Frame.svg"
+                    )}
+                    alt=""
+                    className="h-14 w-14 -translate-x-5 translate-y-1 -rotate-12 rounded-xl border-2 border-white object-cover shadow"
+                  />
+                )}
+                {previewThumbs[2] && (
+                  <img
+                    src={getImageUrl(
+                      previewThumbs[2].thumbnail ||
+                        previewThumbs[2].images?.[0] ||
+                        "/Frame.svg"
+                    )}
+                    alt=""
+                    className="h-14 w-14 translate-x-5 translate-y-1 rotate-12 rounded-xl border-2 border-white object-cover shadow"
+                  />
+                )}
+                {previewThumbs[1] && (
+                  <img
+                    src={getImageUrl(
+                      previewThumbs[1].thumbnail ||
+                        previewThumbs[1].images?.[0] ||
+                        "/Frame.svg"
+                    )}
+                    alt=""
+                    className="absolute z-10 h-16 w-16 rounded-xl border-2 border-white object-cover shadow-md"
+                  />
+                )}
+              </div>
+              <span className="text-sm font-semibold text-gray-900">
+                See all
+              </span>
+            </button>
+          </>
+        )}
       </div>
     </section>
   );
